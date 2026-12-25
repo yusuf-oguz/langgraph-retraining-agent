@@ -36,13 +36,13 @@ The `decide` step asks Gemini. Copy `.env.example` to `.env` and add a key from 
 ```
 python run.py reset       # train the first model, clear saved state
 python run.py check       # week with low light, asks what happened
-python run.py approve     # continue from the saved state (or: reject)
+python run.py continue    # answer later, from the saved state
 python run.py normal      # normal week, nothing to do
 ```
 
 In the `check` week the light values drop to 40% and F1 falls from 0.97 to 0.07. The numbers do not say why. The agent asks for a note: pick 1 (loose sensor cable), 2 (new lamps) or write your own. The LLM reads the note, prints what it understood and chooses `bad_data`, `drift` or `not_sure`. Only `drift` leads to training.
 
-After `drift`, the first try (old + new data) gets F1 0.80, below the 0.90 limit. The graph goes back to `train`, uses only the new data and gets 0.98. Then it stops at `approval`. The program exits there, and `approve` continues from `checkpoints.db` without training again.
+After `drift`, the first try (old + new data) gets F1 0.80, below the 0.90 limit. The graph goes back to `train`, uses only the new data and gets 0.98. Then it stops at `approval` and asks: yes, no or decide later. With "decide later" the program exits, and `continue` goes on from `checkpoints.db` without training again.
 
 ## Files
 

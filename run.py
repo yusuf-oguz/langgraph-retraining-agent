@@ -8,7 +8,7 @@ from graph import build_graph
 
 DB = str(model.ROOT / "checkpoints.db")
 CONFIG = {"configurable": {"thread_id": "weekly-check"}}
-COMMANDS = ["check", "normal", "approve", "reject", "reset"]
+COMMANDS = ["check", "continue", "normal", "reset"]
 
 NOTES = {
     "1": "The light sensor has a loose cable since Monday.",
@@ -28,6 +28,31 @@ def read_note(question):
     return NOTES.get(answer, answer)
 
 
+def read_approval(question):
+    print(f"\n{question}")
+    print("  1) yes")
+    print("  2) no")
+    print("  3) decide later")
+    answer = ""
+    while answer not in ("1", "2", "3"):
+        answer = input("> ").strip()
+    print()
+    return answer
+
+
+def waiting_for(app):
+    return app.get_state(CONFIG).next
+
+
+def finish(app):
+    question = app.get_state(CONFIG).interrupts[0].value
+    answer = read_approval(question)
+    if answer == "3":
+        print("State is saved. Next: python run.py continue")
+    else:
+        app.invoke(Command(resume=answer == "1"), CONFIG)
+
+
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
         sys.exit(f"usage: python run.py [{' | '.join(COMMANDS)}]")
@@ -40,10 +65,10 @@ def main():
     with SqliteSaver.from_conn_string(DB) as saver:
         app = build_graph(saver)
 
-        if command in ("approve", "reject"):
-            if app.get_state(CONFIG).next != ("approval",):
+        if command == "continue":
+            if waiting_for(app) != ("approval",):
                 sys.exit("nothing is waiting for approval")
-            app.invoke(Command(resume=command == "approve"), CONFIG)
+            finish(app)
             return
 
         saver.delete_thread("weekly-check")
@@ -53,15 +78,14 @@ def main():
         week = "low_light" if command == "check" else "normal"
         result = app.invoke({"batch": week}, CONFIG)
 
-        if app.get_state(CONFIG).next == ("ask_note",):
+        if waiting_for(app) == ("ask_note",):
             note = read_note(result["__interrupt__"][0].value)
-            result = app.invoke(Command(resume=note), CONFIG)
-
-        if app.get_state(CONFIG).next == ("approval",):
-            print(f"\nPAUSED: {result['__interrupt__'][0].value}")
-            print("State is saved. Next: python run.py approve (or reject)")
-        elif not result.get("action"):
+            app.invoke(Command(resume=note), CONFIG)
+        else:
             print("The score is fine, nothing to do.")
+
+        if waiting_for(app) == ("approval",):
+            finish(app)
 
 
 if __name__ == "__main__":
