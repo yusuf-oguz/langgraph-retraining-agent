@@ -33,8 +33,8 @@ def check_batch(state):
         "train_light": model.light_when_occupied(train),
         "batch_light": model.light_when_occupied(batch),
     }
-    print(f"[check_batch] F1: {report['train_f1']} -> {report['batch_f1']}")
-    print(f"[check_batch] light: {report['train_light']} -> {report['batch_light']}")
+    print(f"[check_batch] F1 score:  old data {report['train_f1']}, this week {report['batch_f1']}")
+    print(f"[check_batch] avg light: old data {report['train_light']}, this week {report['batch_light']}")
     return {"report": report, "tries": 0}
 
 
