@@ -12,15 +12,17 @@ MIN_F1 = 0.9
 MAX_TRIES = 3
 
 
+# shared by all nodes
 class State(TypedDict, total=False):
-    batch: str
-    report: dict
-    action: str
-    tries: int
-    new_f1: float
-    approved: bool
+    batch: str  # which week
+    report: dict  # F1, light and the team note
+    action: str  # healthy, bad_data or drift
+    tries: int  # how many times we trained
+    new_f1: float  # score of the new model
+    approved: bool  # human answer
 
 
+# nodes: read the state, return only what changed
 def check_batch(state):
     train = model.load_train()
     batch = model.load_batch(state["batch"])
@@ -38,6 +40,7 @@ def check_batch(state):
 
 
 def decide(state):
+    # the LLM only picks the action
     decision, source = decide_action(state["report"])
     print(f"[decide] {source} says: {decision.action}")
     print(f"[decide] reason: {decision.reason}")
@@ -73,6 +76,7 @@ def evaluate(state):
 
 
 def approval(state):
+    # stops here until a human answers
     answer = interrupt(f"New model has F1 = {state['new_f1']}. Promote it?")
     print(f"[approval] human said: {'yes' if answer else 'no'}")
     return {"approved": answer}
@@ -84,6 +88,7 @@ def promote(state):
     return {}
 
 
+# routers: choose the next node
 def after_decide(state):
     return state["action"]
 
@@ -109,13 +114,16 @@ def build_graph(checkpointer):
     g.add_node("approval", approval)
     g.add_node("promote", promote)
 
+    # normal edges always go to the same node, conditional edges ask a router
     g.add_edge(START, "check_batch")
     g.add_edge("check_batch", "decide")
     g.add_conditional_edges("decide", after_decide, {"healthy": END, "bad_data": "warn", "drift": "train"})
     g.add_edge("warn", END)
     g.add_edge("train", "evaluate")
+    # "retry" goes back to train, this is the loop
     g.add_conditional_edges("evaluate", after_evaluate, {"good": "approval", "retry": "train", "give_up": END})
     g.add_conditional_edges("approval", after_approval, {"yes": "promote", "no": END})
     g.add_edge("promote", END)
 
+    # the checkpointer saves the state after each step
     return g.compile(checkpointer=checkpointer)
