@@ -15,14 +15,8 @@ CANDIDATE = ROOT / "models" / "candidate.joblib"
 FEATURES = ["Temperature", "Humidity", "Light", "CO2"]
 TARGET = "Occupancy"
 
-DIM_NOTE = "Facility team: old ceiling lamps were replaced with softer LED panels on Monday. This is permanent."
-BROKEN_NOTE = "Facility team: the light sensor has a loose cable since Monday and reads too low. Repair is on Friday."
-
-BATCHES = {
-    "healthy": {"light": 1.0, "note": "Nothing to report this week."},
-    "bad_data": {"light": 0.4, "note": BROKEN_NOTE},
-    "drift": {"light": 0.4, "note": DIM_NOTE},
-}
+# the light values are multiplied with these numbers
+WEEKS = {"normal": 1.0, "low_light": 0.4}
 
 
 def load_train():
@@ -31,7 +25,7 @@ def load_train():
 
 def load_batch(name):
     df = pd.read_csv(ROOT / "data" / "new_week.csv")
-    df["Light"] = df["Light"] * BATCHES[name]["light"]
+    df["Light"] = df["Light"] * WEEKS[name]
     return df
 
 

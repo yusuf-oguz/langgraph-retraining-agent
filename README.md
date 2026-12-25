@@ -1,14 +1,16 @@
 # Retraining agent with LangGraph
 
-A small agent that checks a model every week and decides what to do: nothing, warn about bad data, or retrain. A human approves the new model before it goes to production.
+A small agent that checks a model every week and decides what to do. If the score is low, it asks a person what happened, reads the note and either warns or retrains. A human approves the new model before it goes to production.
 
 The model predicts if a room is occupied from temperature, humidity, light and CO2.
 
 ```mermaid
 graph LR
-    S([start]) --> check_batch --> decide
-    decide -->|healthy| E([end])
+    S([start]) --> check_batch
+    check_batch -->|ok| E([end])
+    check_batch -->|low| ask_note --> decide
     decide -->|bad_data| warn --> E
+    decide -->|not_sure| warn
     decide -->|drift| train --> evaluate
     evaluate -->|retry| train
     evaluate -->|give_up| E
@@ -33,15 +35,14 @@ The `decide` step asks Gemini. Copy `.env.example` to `.env` and add a key from 
 
 ```
 python run.py reset       # train the first model, clear saved state
-python run.py healthy     # normal week, nothing to do
-python run.py bad_data    # sensor problem, no retraining
-python run.py drift       # new lamps, retrain and wait for approval
+python run.py check       # week with low light, asks what happened
 python run.py approve     # continue from the saved state (or: reject)
+python run.py normal      # normal week, nothing to do
 ```
 
-`bad_data` and `drift` use the same numbers. The light values drop to 40% and F1 falls from 0.97 to 0.07 in both. Only the note from the facility team is different, and that is what the LLM has to read.
+In the `check` week the light values drop to 40% and F1 falls from 0.97 to 0.07. The numbers do not say why. The agent asks for a note: pick 1 (loose sensor cable), 2 (new lamps) or write your own. The LLM reads the note, prints what it understood and chooses `bad_data`, `drift` or `not_sure`. Only `drift` leads to training.
 
-In the `drift` week the first try (old + new data) gets F1 0.80, below the 0.90 limit. The graph goes back to `train`, uses only the new data and gets 0.98. Then it stops at `approval`. The program exits there, and `approve` continues from `checkpoints.db` without training again.
+After `drift`, the first try (old + new data) gets F1 0.80, below the 0.90 limit. The graph goes back to `train`, uses only the new data and gets 0.98. Then it stops at `approval`. The program exits there, and `approve` continues from `checkpoints.db` without training again.
 
 ## Files
 
@@ -52,4 +53,4 @@ In the `drift` week the first try (old + new data) gets F1 0.80, below the 0.90 
 
 ## Data
 
-[Occupancy Detection](https://archive.ics.uci.edu/dataset/357/occupancy+detection) from UCI (Candanedo and Feldheim, 2016), CC BY 4.0. `train.csv` is the original training set and `new_week.csv` is the second test set, with values rounded to two decimals. The lower light values and the notes are made up for this demo. It also assumes the true labels of the new week are already known.
+[Occupancy Detection](https://archive.ics.uci.edu/dataset/357/occupancy+detection) from UCI (Candanedo and Feldheim, 2016), CC BY 4.0. `train.csv` is the original training set and `new_week.csv` is the second test set, with values rounded to two decimals. The lower light values are made up for this demo. It also assumes the true labels of the new week are already known.

@@ -8,7 +8,24 @@ from graph import build_graph
 
 DB = str(model.ROOT / "checkpoints.db")
 CONFIG = {"configurable": {"thread_id": "weekly-check"}}
-COMMANDS = [*model.BATCHES, "approve", "reject", "reset"]
+COMMANDS = ["check", "normal", "approve", "reject", "reset"]
+
+NOTES = {
+    "1": "The light sensor has a loose cable since Monday.",
+    "2": "Old lamps were replaced with softer LED panels.",
+}
+
+
+def read_note(question):
+    print(f"\n{question}")
+    for key, note in NOTES.items():
+        print(f"  {key}) {note}")
+    print("  or write your own note")
+    answer = ""
+    while not answer:
+        answer = input("> ").strip()
+    print()
+    return NOTES.get(answer, answer)
 
 
 def main():
@@ -24,7 +41,7 @@ def main():
         app = build_graph(saver)
 
         if command in ("approve", "reject"):
-            if not app.get_state(CONFIG).interrupts:
+            if app.get_state(CONFIG).next != ("approval",):
                 sys.exit("nothing is waiting for approval")
             app.invoke(Command(resume=command == "approve"), CONFIG)
             return
@@ -33,10 +50,18 @@ def main():
         if command == "reset":
             return
 
-        result = app.invoke({"batch": command}, CONFIG)
-        if "__interrupt__" in result:
+        week = "low_light" if command == "check" else "normal"
+        result = app.invoke({"batch": week}, CONFIG)
+
+        if app.get_state(CONFIG).next == ("ask_note",):
+            note = read_note(result["__interrupt__"][0].value)
+            result = app.invoke(Command(resume=note), CONFIG)
+
+        if app.get_state(CONFIG).next == ("approval",):
             print(f"\nPAUSED: {result['__interrupt__'][0].value}")
             print("State is saved. Next: python run.py approve (or reject)")
+        elif not result.get("action"):
+            print("The score is fine, nothing to do.")
 
 
 if __name__ == "__main__":

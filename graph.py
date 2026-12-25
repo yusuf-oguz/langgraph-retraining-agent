@@ -15,8 +15,9 @@ MAX_TRIES = 3
 # shared by all nodes
 class State(TypedDict, total=False):
     batch: str  # which week
-    report: dict  # F1, light and the team note
-    action: str  # healthy, bad_data or drift
+    report: dict  # F1 and light, before and now
+    note: str  # what the person wrote
+    action: str  # bad_data, drift or not_sure
     tries: int  # how many times we trained
     new_f1: float  # score of the new model
     approved: bool  # human answer
@@ -31,24 +32,33 @@ def check_batch(state):
         "batch_f1": model.score(model.PRODUCTION, batch),
         "train_light": model.light_when_occupied(train),
         "batch_light": model.light_when_occupied(batch),
-        "note": model.BATCHES[state["batch"]]["note"],
     }
     print(f"[check_batch] F1: {report['train_f1']} -> {report['batch_f1']}")
     print(f"[check_batch] light: {report['train_light']} -> {report['batch_light']}")
-    print(f"[check_batch] note: {report['note']}")
     return {"report": report, "tries": 0}
 
 
+def ask_note(state):
+    # stops here until a person writes a note
+    note = interrupt("The score is low. What happened this week?")
+    return {"note": note}
+
+
 def decide(state):
-    # the LLM only picks the action
-    decision, source = decide_action(state["report"])
-    print(f"[decide] {source} says: {decision.action}")
-    print(f"[decide] reason: {decision.reason}")
+    # the LLM reads the note and only picks the action
+    decision = decide_action(state["report"], state["note"])
+    print(f"[decide] note: {state['note']}")
+    print(f"[decide] I understood: {decision.understood}")
+    print(f"[decide] I think: {decision.thinking}")
+    print(f"[decide] decision: {decision.action}")
     return {"action": decision.action}
 
 
 def warn(state):
-    print("[warn] fix the data first, the model was not retrained")
+    if state["action"] == "bad_data":
+        print("[warn] fix the problem first, the model was not retrained")
+    else:
+        print("[warn] a person should check this, the model was not retrained")
     return {}
 
 
@@ -76,7 +86,7 @@ def evaluate(state):
 
 
 def approval(state):
-    # stops here until a human answers
+    # stops here until a person says yes or no
     answer = interrupt(f"New model has F1 = {state['new_f1']}. Promote it?")
     print(f"[approval] human said: {'yes' if answer else 'no'}")
     return {"approved": answer}
@@ -89,6 +99,10 @@ def promote(state):
 
 
 # routers: choose the next node
+def after_check(state):
+    return "ok" if state["report"]["batch_f1"] >= MIN_F1 else "low"
+
+
 def after_decide(state):
     return state["action"]
 
@@ -107,6 +121,7 @@ def build_graph(checkpointer):
     g = StateGraph(State)
 
     g.add_node("check_batch", check_batch)
+    g.add_node("ask_note", ask_note)
     g.add_node("decide", decide)
     g.add_node("warn", warn)
     g.add_node("train", train)
@@ -116,8 +131,9 @@ def build_graph(checkpointer):
 
     # normal edges always go to the same node, conditional edges ask a router
     g.add_edge(START, "check_batch")
-    g.add_edge("check_batch", "decide")
-    g.add_conditional_edges("decide", after_decide, {"healthy": END, "bad_data": "warn", "drift": "train"})
+    g.add_conditional_edges("check_batch", after_check, {"ok": END, "low": "ask_note"})
+    g.add_edge("ask_note", "decide")
+    g.add_conditional_edges("decide", after_decide, {"drift": "train", "bad_data": "warn", "not_sure": "warn"})
     g.add_edge("warn", END)
     g.add_edge("train", "evaluate")
     # "retry" goes back to train, this is the loop
